@@ -181,20 +181,20 @@ func (m *module) RecordRuleStateHistory(ctx context.Context, ruleID string, hand
 			}
 		}
 
+		// Entries that did not change still contribute to the overall state.
 		newState := ruletypes.StateInactive
-		for _, item := range revisedItemsToAdd {
+		for _, item := range currentItemsByFingerprint {
 			if item.State == ruletypes.StateFiring || item.State == ruletypes.StateNoData {
 				newState = ruletypes.StateFiring
 				break
 			}
 		}
 
-		if lastSavedState[0].OverallState != newState {
-			for fingerprint, item := range revisedItemsToAdd {
-				item.OverallState = newState
-				item.OverallStateChanged = true
-				revisedItemsToAdd[fingerprint] = item
-			}
+		overallStateChanged := lastSavedState[0].OverallState != newState
+		for fingerprint, item := range revisedItemsToAdd {
+			item.OverallState = newState
+			item.OverallStateChanged = overallStateChanged
+			revisedItemsToAdd[fingerprint] = item
 		}
 	} else {
 		for _, item := range itemsToAdd {
