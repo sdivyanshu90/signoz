@@ -323,51 +323,42 @@ func (Label) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return nil
 }
 
+// GetUniqueSeriesKey returns a key independent of label order.
 func GetUniqueSeriesKey(labels []*Label) string {
-	// Fast path for common cases
-	if len(labels) == 0 {
-		return ""
-	}
+	var key strings.Builder
 	if len(labels) == 1 {
-		return fmt.Sprintf("%s=%v,", labels[0].Key.Name, labels[0].Value)
+		writeSeriesLabelPart(&key, labels[0].Key.Name)
+		writeSeriesLabelPart(&key, fmt.Sprint(labels[0].Value))
+		return key.String()
 	}
 
-	// Use a map to collect labels for consistent ordering without copying
-	labelMap := make(map[string]string, len(labels))
-	keys := make([]string, 0, len(labels))
-
-	// Estimate total size for string builder
-	estimatedSize := 0
+	type labelPair struct{ name, value string }
+	pairs := make([]labelPair, 0, len(labels))
 	for _, label := range labels {
-		if _, exists := labelMap[label.Key.Name]; !exists {
-			keys = append(keys, label.Key.Name)
-			estimatedSize += len(label.Key.Name) + 2 // key + '=' + ','
-		}
-		// get the value as string
 		value, ok := label.Value.(string)
 		if !ok {
-			value = fmt.Sprintf("%v", label.Value)
+			value = fmt.Sprint(label.Value)
 		}
-		estimatedSize += len(value)
-
-		labelMap[label.Key.Name] = value
+		pairs = append(pairs, labelPair{label.Key.Name, value})
 	}
-
-	// Sort just the keys
-	slices.Sort(keys)
-
-	// Build the key using sorted keys with better size estimation
-	var key strings.Builder
-	key.Grow(estimatedSize)
-
-	for _, k := range keys {
-		key.WriteString(k)
-		key.WriteByte('=')
-		key.WriteString(labelMap[k])
-		key.WriteByte(',')
+	slices.SortFunc(pairs, func(a, b labelPair) int {
+		if cmp := strings.Compare(a.name, b.name); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.value, b.value)
+	})
+	for _, pair := range pairs {
+		writeSeriesLabelPart(&key, pair.name)
+		writeSeriesLabelPart(&key, pair.value)
 	}
-
 	return key.String()
+}
+
+// writeSeriesLabelPart encodes a byte length so label text cannot introduce a boundary.
+func writeSeriesLabelPart(key *strings.Builder, part string) {
+	key.WriteString(strconv.Itoa(len(part)))
+	key.WriteByte(':')
+	key.WriteString(part)
 }
 
 type TimeSeriesValue struct {

@@ -1,12 +1,9 @@
 package querier
 
 import (
-	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/prometheus/prometheus/model/labels"
 
@@ -106,7 +103,6 @@ func extractBucketUpperBound(metric labels.Labels) (float64, bool) {
 // extractHeatmapGroup returns a series' group labels — everything but `le`.
 func extractHeatmapGroup(metric labels.Labels) ([]*qbv5.Label, string) {
 	lbls := make([]*qbv5.Label, 0, metric.Len())
-	pairs := make([]string, 0, metric.Len())
 
 	metric.Range(func(l labels.Label) {
 		if l.Name == promHistogramBucketLabel || excludePromLabel(l.Name) {
@@ -116,11 +112,9 @@ func extractHeatmapGroup(metric labels.Labels) ([]*qbv5.Label, string) {
 			Key:   telemetrytypes.TelemetryFieldKey{Name: l.Name},
 			Value: l.Value,
 		})
-		pairs = append(pairs, fmt.Sprintf("%s=%s", l.Name, l.Value))
 	})
 
-	sort.Strings(pairs)
-	return lbls, strings.Join(pairs, ",")
+	return lbls, qbv5.GetUniqueSeriesKey(lbls)
 }
 
 // each cell is its upper bound's cumulative count minus the one below it, and

@@ -1,8 +1,10 @@
 package querier
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/chcol"
 	cmock "github.com/SigNoz/clickhouse-go-mock"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SigNoz/signoz/pkg/errors"
+	qbtypes "github.com/SigNoz/signoz/pkg/types/querybuildertypes/querybuildertypesv5"
 	"github.com/SigNoz/signoz/pkg/types/spantypes"
 	"github.com/SigNoz/signoz/pkg/types/telemetrystoretypes"
 )
@@ -291,6 +294,27 @@ func TestReadAsRawSkipping(t *testing.T) {
 			}
 			assert.Equal(t, testCase.wantSkipped, skipped)
 			assert.Equal(t, testCase.wantIDs, ids)
+		})
+	}
+}
+
+func TestGroupedResultsKeepDistinctLabelTuples(t *testing.T) {
+	for _, kind := range []qbtypes.RequestType{qbtypes.RequestTypeTimeSeries, qbtypes.RequestTypeHeatmap} {
+		t.Run(fmt.Sprint(kind), func(t *testing.T) {
+			ts := time.Unix(1700000000, 0).UTC()
+			cols := []cmock.ColumnType{{Name: "ts", Type: "DateTime"}, {Name: "x", Type: "String"}, {Name: "y", Type: "String"}, {Name: "__result_0", Type: "Float64"}}
+			values := [][]any{{ts, "a,b", "c", float64(1)}, {ts, "a", "b,c", float64(2)}, {ts, "left", "right", float64(3)}, {ts, "right", "left", float64(4)}}
+			if kind == qbtypes.RequestTypeHeatmap {
+				cols = append(cols, cmock.ColumnType{Name: qbtypes.HeatmapBucketMinColumn, Type: "Float64"}, cmock.ColumnType{Name: qbtypes.HeatmapBucketMaxColumn, Type: "Float64"})
+				for i := range values {
+					values[i] = append(values[i], float64(0), float64(1))
+				}
+			}
+			got, err := consume(cmock.NewRows(cols, values), kind, &qbtypes.TimeRange{From: uint64(ts.UnixMilli()), To: uint64(ts.Add(time.Minute).UnixMilli())}, qbtypes.Step{Duration: time.Minute}, "A")
+			require.NoError(t, err)
+			aggregations := got.(*qbtypes.TimeSeriesData).Aggregations
+			require.Len(t, aggregations, 1)
+			require.Len(t, aggregations[0].Series, 4)
 		})
 	}
 }
